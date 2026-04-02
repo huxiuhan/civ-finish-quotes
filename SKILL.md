@@ -44,6 +44,14 @@ When the trigger gate passes:
 5. If `needs_translation=true`, translate `quote_text` into the user's language in the final reply.
 6. Compose the final ceremonial block in the user's language with a fixed divider line.
 
+## Hard Rules
+
+- Never invent, paraphrase, or "write something quote-like" yourself.
+- Only output a completion quote when the renderer returns `status="ok"`.
+- The final quote body must come from the renderer's returned `quote_text`.
+- The attribution must come from the renderer's returned `author` and `source_title`.
+- If the renderer returns `no_match`, do not add a fallback quote, a hand-written ceremonial line, or a pseudo-quote.
+
 ## Request Payload
 
 Use this structure:
@@ -104,6 +112,7 @@ The final quote block must:
 - show only the user-language version of the quote body
 - always include author
 - always include source
+- use only renderer-returned fields for quote body and attribution
 - avoid extra commentary after the quote block
 
 Use this shape:
