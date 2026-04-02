@@ -25,7 +25,7 @@ Examples from Chinese and English agent conversations:
 | Chinese | English |
 | --- | --- |
 | ![Chinese completion example 1](./example-screenshots/e1-cn.png) | ![English completion example 1](./example-screenshots/e2-en.png) |
-| ![Chinese completion example 2](./example-screenshots/e3-cn.png) | ![English completion example 2](./example-screenshots/e4-en.png) |
+| ![Chinese completion example 2](./example-screenshots/e3-cn.png) | ![English completion example 2](./example-screenshots/e4-en-v2.png) |
 
 ## Example
 

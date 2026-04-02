@@ -25,7 +25,7 @@
 | 中文 | English |
 | --- | --- |
 | ![中文收尾示例 1](./example-screenshots/e1-cn.png) | ![英文收尾示例 1](./example-screenshots/e2-en.png) |
-| ![中文收尾示例 2](./example-screenshots/e3-cn.png) | ![英文收尾示例 2](./example-screenshots/e4-en.png) |
+| ![中文收尾示例 2](./example-screenshots/e3-cn.png) | ![英文收尾示例 2](./example-screenshots/e4-en-v2.png) |
 
 ## 示例
 
