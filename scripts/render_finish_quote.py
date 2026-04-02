@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
 import re
+import sys
 from typing import Any
 
 from quote_library import ALLOWED_DOMAINS, ALLOWED_MODES, read_jsonl, tokenize
 from select_quote import load_request, select_quotes
 
 DIVIDER_LINE = "----------"
+HISTORY_WINDOW = timedelta(hours=24)
+HISTORY_ENV_VAR = "CIV_FINISH_QUOTES_HISTORY_PATH"
+HISTORY_DIRNAME = "civ-finish-quotes"
+HISTORY_FILENAME = "quote-history.jsonl"
 COMPLETION_HINTS = {
     "finish",
     "finished",
@@ -76,6 +84,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--input", help="Path to a JSON request file.", default="")
     parser.add_argument("--input-json", help="Inline JSON request payload.", default="")
+    parser.add_argument(
+        "--history-path",
+        help="Override path for the local quote history JSONL.",
+        default="",
+    )
     return parser.parse_args()
 
 
@@ -224,6 +237,9 @@ def _fallback_select(library: list[dict[str, Any]], request: dict[str, Any]) -> 
     if not filtered:
         return {"status": "no_match"}
 
+    fresh_filtered = [record for record in filtered if record.get("id") not in recent_ids]
+    candidate_pool = fresh_filtered if fresh_filtered else filtered
+
     def fallback_rank(record: dict[str, Any]) -> tuple[int, float]:
         selected_text = _select_quote_text(record, _resolve_user_language(request))
         language_match = 1 if _same_language_family(_resolve_user_language(request), _detect_text_language(selected_text)) else 0
@@ -232,12 +248,133 @@ def _fallback_select(library: list[dict[str, Any]], request: dict[str, Any]) -> 
             + record.get("retrieval", {}).get("clarity_score", 0.0)
             + record.get("retrieval", {}).get("brevity_score", 0.0)
         )
-        if record.get("id") in recent_ids:
-            base -= 1.0
         return language_match, base
 
-    best = sorted(filtered, key=fallback_rank, reverse=True)[0]
-    return {"status": "ok", "candidates": [{"id": best["id"]}], "selection_mode": "fallback"}
+    best = sorted(candidate_pool, key=fallback_rank, reverse=True)[0]
+    return {
+        "status": "ok",
+        "candidates": [{"id": best["id"]}],
+        "selection_mode": "fallback",
+        "profile": {
+            "recent_avoidance_applied": bool(recent_ids),
+            "recent_fallback_used": bool(recent_ids) and not fresh_filtered,
+        },
+    }
+
+
+def _resolve_history_path(history_path: str | Path | None = None) -> Path:
+    if history_path:
+        return Path(history_path).expanduser()
+
+    env_path = os.environ.get(HISTORY_ENV_VAR, "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+
+    home = Path.home()
+    if sys.platform == "darwin":
+        cache_root = home / "Library" / "Caches"
+    elif os.name == "nt":
+        cache_root = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+    else:
+        cache_root = Path(os.environ.get("XDG_CACHE_HOME", home / ".cache"))
+    return cache_root / HISTORY_DIRNAME / HISTORY_FILENAME
+
+
+def _normalize_now(now: datetime | None = None) -> datetime:
+    value = now or datetime.now(timezone.utc)
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _parse_history_timestamp(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _format_history_timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _load_recent_history(
+    history_path: str | Path | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, str]]:
+    path = _resolve_history_path(history_path)
+    if not path.exists():
+        return []
+
+    cutoff = _normalize_now(now) - HISTORY_WINDOW
+    recent_records: list[dict[str, str]] = []
+    try:
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                quote_id = record.get("id")
+                selected_at = record.get("selected_at")
+                if not isinstance(quote_id, str) or not quote_id:
+                    continue
+                if not isinstance(selected_at, str):
+                    continue
+                parsed = _parse_history_timestamp(selected_at)
+                if parsed is None or parsed < cutoff:
+                    continue
+                recent_records.append(
+                    {
+                        "id": quote_id,
+                        "selected_at": _format_history_timestamp(parsed),
+                    }
+                )
+    except OSError:
+        return []
+    return recent_records
+
+
+def _write_history(
+    records: list[dict[str, str]],
+    history_path: str | Path | None = None,
+) -> None:
+    path = _resolve_history_path(history_path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        return
+
+
+def _merge_recent_quote_ids(request: dict[str, Any], recent_history: list[dict[str, str]]) -> dict[str, Any]:
+    merged_request = dict(request)
+    seen: set[str] = set()
+    merged_ids: list[str] = []
+
+    for quote_id in request.get("recent_quote_ids", []):
+        if isinstance(quote_id, str) and quote_id and quote_id not in seen:
+            seen.add(quote_id)
+            merged_ids.append(quote_id)
+
+    for record in recent_history:
+        quote_id = record["id"]
+        if quote_id not in seen:
+            seen.add(quote_id)
+            merged_ids.append(quote_id)
+
+    merged_request["recent_quote_ids"] = merged_ids
+    return merged_request
 
 
 def pick_final_candidate(candidates: list[dict[str, Any]], request: dict[str, Any]) -> dict[str, Any]:
@@ -251,7 +388,15 @@ def pick_final_candidate(candidates: list[dict[str, Any]], request: dict[str, An
     return sorted(candidates, key=rank_key, reverse=True)[0]
 
 
-def render_finish_quote(library: list[dict[str, Any]], request: dict[str, Any]) -> dict[str, Any]:
+def render_finish_quote(
+    library: list[dict[str, Any]],
+    request: dict[str, Any],
+    history_path: str | Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    current_time = _normalize_now(now)
+    recent_history = _load_recent_history(history_path=history_path, now=current_time)
+    request = _merge_recent_quote_ids(request, recent_history)
     selection = select_quotes(library, request)
     selection_mode = "ranked"
     if selection.get("status") != "ok":
@@ -278,6 +423,13 @@ def render_finish_quote(library: list[dict[str, Any]], request: dict[str, Any]) 
     quote_text = _select_quote_text(final_record, user_language)
     quote_text_language = _detect_text_language(quote_text)
     needs_translation = not _same_language_family(user_language, quote_text_language)
+    recent_history.append(
+        {
+            "id": final_record["id"],
+            "selected_at": _format_history_timestamp(current_time),
+        }
+    )
+    _write_history(recent_history, history_path=history_path)
 
     return {
         "status": "ok",
@@ -301,7 +453,7 @@ def main() -> None:
     args = parse_args()
     request = load_request(args)
     library = read_jsonl(args.library)
-    response = render_finish_quote(library, request)
+    response = render_finish_quote(library, request, history_path=args.history_path)
     print(json.dumps(response, ensure_ascii=False, indent=2))
 
 

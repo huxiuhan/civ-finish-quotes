@@ -262,8 +262,16 @@ def select_quotes(library: list[dict[str, Any]], request: dict[str, Any]) -> dic
             "profile": profile,
         }
 
+    recent_ids = {
+        quote_id
+        for quote_id in request.get("recent_quote_ids", [])
+        if isinstance(quote_id, str) and quote_id
+    }
+    fresh_ranked = [item for item in ranked if item[1]["id"] not in recent_ids]
+    selected_ranked = fresh_ranked if fresh_ranked else ranked
+
     candidates = []
-    for score, candidate, details in ranked[:5]:
+    for score, candidate, details in selected_ranked[:5]:
         candidates.append(
             {
                 "id": candidate["id"],
@@ -278,7 +286,11 @@ def select_quotes(library: list[dict[str, Any]], request: dict[str, Any]) -> dic
         "status": "ok",
         "candidates": candidates,
         "rejected_candidates": rejected_candidates,
-        "profile": profile,
+        "profile": {
+            **profile,
+            "recent_avoidance_applied": bool(recent_ids),
+            "recent_fallback_used": bool(recent_ids) and not fresh_ranked,
+        },
     }
 
 

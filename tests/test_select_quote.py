@@ -107,6 +107,36 @@ class SelectQuoteTests(unittest.TestCase):
         self.assertEqual(response["status"], "ok")
         self.assertEqual(response["candidates"][0]["id"], "q_engineering_build_002")
 
+    def test_select_quotes_prefers_fresh_candidate_within_recent_window(self) -> None:
+        request = {
+            "task_summary": "Implemented the architecture refactor and finished the system build.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "refactor", "build", "system"],
+            "recent_quote_ids": ["q_engineering_build_001"],
+        }
+        response = select_quotes(self.library, request)
+        self.assertEqual(response["status"], "ok")
+        self.assertEqual(response["candidates"][0]["id"], "q_engineering_build_002")
+        self.assertTrue(response["profile"]["recent_avoidance_applied"])
+        self.assertFalse(response["profile"]["recent_fallback_used"])
+
+    def test_select_quotes_allows_recent_fallback_when_no_fresh_candidate_exists(self) -> None:
+        library = [self.library[0]]
+        request = {
+            "task_summary": "Implemented the architecture refactor and finished the system build.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "refactor", "build", "system"],
+            "recent_quote_ids": ["q_engineering_build_001"],
+        }
+        response = select_quotes(library, request)
+        self.assertEqual(response["status"], "ok")
+        self.assertEqual(response["candidates"][0]["id"], "q_engineering_build_001")
+        self.assertTrue(response["profile"]["recent_fallback_used"])
+
     def test_design_document_request_remaps_governance_to_engineering(self) -> None:
         library = [
             {

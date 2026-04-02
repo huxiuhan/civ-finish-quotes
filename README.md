@@ -74,6 +74,7 @@ The selector is designed to avoid obvious misses:
 - it skips small talk and trivial completions
 - it applies a relevance floor before returning a quote
 - it prefers language-matching display text when available
+- it automatically avoids reusing the same quote within a rolling 24-hour local window when alternatives exist
 - it filters high-risk themes by default for ordinary tasks
 
 ## Runtime Support

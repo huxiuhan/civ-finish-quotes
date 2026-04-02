@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+import json
 import sys
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +15,10 @@ from render_finish_quote import render_finish_quote  # noqa: E402
 
 class RenderFinishQuoteTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.history_path = Path(self.temp_dir.name) / "quote-history.jsonl"
+        self.now = datetime(2026, 4, 2, 12, 0, tzinfo=timezone.utc)
         self.library = [
             {
                 "id": "q_engineering_build_001",
@@ -63,7 +70,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "en",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(self.library, request)
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result["status"], "ok")
         self.assertFalse(result["needs_translation"])
         self.assertEqual(result["divider"], "----------")
@@ -104,7 +116,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "en",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(library, request)
+        result = render_finish_quote(
+            library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["needs_translation"])
         self.assertEqual(result["quote_text_language"], "zh-CN")
@@ -121,7 +138,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "zh-CN",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(self.library, request)
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result["status"], "ok")
         self.assertFalse(result["needs_translation"])
         self.assertEqual(result["divider"], "----------")
@@ -137,7 +159,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "en",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(self.library, request)
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result, {"status": "no_match"})
 
     def test_render_finish_quote_accepts_completed_sparse_keywords(self) -> None:
@@ -150,7 +177,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "en",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(self.library, request)
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result["status"], "ok")
         self.assertIn(result["selection_mode"], {"ranked", "fallback"})
 
@@ -187,7 +219,12 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "zh-CN",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(library, request)
+        result = render_finish_quote(
+            library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result, {"status": "no_match"})
 
     def test_render_finish_quote_match_reason_tracks_final_selected_quote(self) -> None:
@@ -240,11 +277,114 @@ class RenderFinishQuoteTests(unittest.TestCase):
             "user_language": "zh-CN",
             "recent_quote_ids": [],
         }
-        result = render_finish_quote(library, request)
+        result = render_finish_quote(
+            library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["id"], "q_engineering_build_102")
         self.assertEqual(result["quote_text"], "先建成，再从容打磨。")
         self.assertEqual(result["match_reason"]["keyword_score"], 2.0)
+
+    def test_render_finish_quote_avoids_recent_history_within_24_hours(self) -> None:
+        history_records = [
+            {
+                "id": "q_engineering_build_001",
+                "selected_at": (self.now - timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            }
+        ]
+        self.history_path.write_text(
+            "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in history_records),
+            encoding="utf-8",
+        )
+        request = {
+            "task_summary": "Completed the architecture build and finalized the design system.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "design", "system"],
+            "user_language": "en",
+            "recent_quote_ids": [],
+        }
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["id"], "q_engineering_build_002")
+
+    def test_render_finish_quote_allows_repeat_when_only_recent_candidate_exists(self) -> None:
+        history_records = [
+            {
+                "id": "q_engineering_build_001",
+                "selected_at": (self.now - timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+            }
+        ]
+        self.history_path.write_text(
+            "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in history_records),
+            encoding="utf-8",
+        )
+        request = {
+            "task_summary": "Implemented the architecture refactor and finished the system build.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "refactor", "build", "system"],
+            "user_language": "en",
+            "recent_quote_ids": [],
+        }
+        result = render_finish_quote(
+            [self.library[0]],
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["id"], "q_engineering_build_001")
+
+    def test_render_finish_quote_prunes_stale_history_and_appends_new_selection(self) -> None:
+        history_records = [
+            {
+                "id": "q_engineering_build_999",
+                "selected_at": (self.now - timedelta(hours=30)).isoformat().replace("+00:00", "Z"),
+            },
+            {
+                "id": "q_engineering_build_001",
+                "selected_at": (self.now - timedelta(hours=3)).isoformat().replace("+00:00", "Z"),
+            },
+            {"id": "bad-record"},
+        ]
+        self.history_path.write_text(
+            "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in history_records),
+            encoding="utf-8",
+        )
+        request = {
+            "task_summary": "Completed the architecture build and finalized the design system.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "design", "system"],
+            "user_language": "en",
+            "recent_quote_ids": [],
+        }
+        result = render_finish_quote(
+            self.library,
+            request,
+            history_path=self.history_path,
+            now=self.now,
+        )
+        self.assertEqual(result["status"], "ok")
+
+        persisted = [
+            json.loads(line)
+            for line in self.history_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual([record["id"] for record in persisted], ["q_engineering_build_001", "q_engineering_build_002"])
 
 
 if __name__ == "__main__":
