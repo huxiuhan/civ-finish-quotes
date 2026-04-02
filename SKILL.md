@@ -1,6 +1,6 @@
 ---
 name: civ-finish-quotes
-description: Add a Civilization-style ceremonial quote when a substantial multi-step task is truly complete. Use after finishing a real deliverable such as a feature, refactor, analysis, process design, or writing task; skip short replies, trivial edits, and open-ended work that is not yet complete.
+description: Add a Civilization-style ceremonial quote when a substantial task is truly complete. Use this whenever the user or agent is wrapping up a real deliverable such as a feature, refactor, analysis, design doc, process change, report, or writing task, even if they do not explicitly ask for a quote; skip short replies, tiny fixes, and unfinished work.
 ---
 
 # Civ Finish Quotes
@@ -8,6 +8,11 @@ description: Add a Civilization-style ceremonial quote when a substantial multi-
 Use this skill as a final completion ritual after a real piece of work is finished.
 
 This skill is for the last step of a substantial task, not for ordinary chat. It should feel like a Civilization technology or wonder completion line: brief, ceremonial, and anchored by a real quote with an author and source.
+
+## Compatibility
+
+- requires local `python3`
+- expects access to this skill directory, especially `scripts/` and `assets/quotes/approved_quotes.jsonl`
 
 ## Trigger Gate
 

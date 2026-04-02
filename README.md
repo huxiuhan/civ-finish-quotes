@@ -4,9 +4,11 @@
 
 It is designed for agent environments such as Codex, Claude Code, or OpenCode: lightweight to install if you only want the skill, but also maintainable as a full quote-library project if you want to curate, rebuild, and extend the dataset.
 
+[简体中文 README](./README.zh-CN.md)
+
 ## Quick Install
 
-If you only want to use the skill, copy this repo into your agent's skills/tooling directory and point your runtime at [SKILL.md](./SKILL.md).
+If you only want to use the skill, copy this repo into your agent's skills/tooling directory, or install it from its GitHub source when published, and point your runtime at [SKILL.md](./SKILL.md).
 
 The runtime path is local and offline:
 
@@ -15,6 +17,15 @@ The runtime path is local and offline:
 - the approved runtime library lives in [assets/quotes/approved_quotes.jsonl](./assets/quotes/approved_quotes.jsonl)
 
 For most users, that is enough. Rebuilding the quote library is optional.
+
+## Showcase
+
+Examples from Chinese and English agent conversations:
+
+| Chinese | English |
+| --- | --- |
+| ![Chinese completion example 1](./example-screenshots/e1-cn.png) | ![English completion example 1](./example-screenshots/e2-en.png) |
+| ![Chinese completion example 2](./example-screenshots/e3-cn.png) | ![English completion example 2](./example-screenshots/e4-en.png) |
 
 ## Example
 
@@ -65,6 +76,14 @@ The selector is designed to avoid obvious misses:
 - it prefers language-matching display text when available
 - it filters high-risk themes by default for ordinary tasks
 
+## Runtime Support
+
+This repository is GitHub-first and runtime-neutral. The core contract is just [SKILL.md](./SKILL.md), local Python scripts, and JSONL assets.
+
+- Codex / OpenAI-style setups: install as a normal skill and invoke it near final task completion
+- Claude Code-style setups: reuse the same renderer and payload shape in your finish-hook or post-task instruction flow
+- OpenCode-style setups: treat this repo as a local skill package with a scripted completion step
+
 ## Repository Layout
 
 - [SKILL.md](./SKILL.md): installable skill instructions
@@ -75,14 +94,22 @@ The selector is designed to avoid obvious misses:
 - [assets/quotes/raw_candidates.jsonl](./assets/quotes/raw_candidates.jsonl): normalized review pool
 - [references/quote-schema.md](./references/quote-schema.md): data contract for requests and libraries
 
-## Using It In Different Agent Runtimes
+## About This Repository
 
-This project is platform-neutral at the core: the runtime contract is just `SKILL.md` plus local Python scripts and JSONL assets.
+This repository is both:
 
-- Codex / OpenAI-style setups: install as a normal skill and invoke it near final task completion
-- Claude Code or OpenCode-style setups: reuse the same local renderer and request payload shape in your own finish-hook or post-task instruction flow
+- an installable skill for users who only want the completion behavior
+- a maintainable quote toolkit for contributors who want to review, rebuild, and extend the library
 
-If your agent can run a local command and pass structured task metadata, it can use this project.
+It does not define a universal skill standard. It is a practical, file-based implementation intended to be easy to adapt across agent runtimes.
+
+## Distribution
+
+GitHub is the canonical distribution source for this project.
+
+- use the repository directly for project-local or user-local installation
+- treat the repo as compatible with GitHub-backed skill indexes and installer workflows
+- publish updates from the GitHub source of truth, not from copied zip snapshots
 
 ## Development
 
