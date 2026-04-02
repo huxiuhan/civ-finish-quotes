@@ -1,0 +1,7 @@
+interface:
+  display_name: "Civ Finish Quotes"
+  short_description: "Civilization-style completion quotes for real finished work"
+  default_prompt: "Use $civ-finish-quotes to add a ceremonial completion quote after a substantial task is fully finished."
+
+policy:
+  allow_implicit_invocation: true
