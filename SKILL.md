@@ -92,6 +92,7 @@ Notes:
 - `selection_mode=fallback` means the request looked like a completed task, but keyword matching was sparse; the renderer still selected a domain/mode-consistent quote to reduce misses.
 - The selector enforces a relevance floor; if relevance is too low it returns `no_match`.
 - The renderer keeps a small local history file and tries to avoid reusing the same quote within a rolling 24-hour window when other good candidates exist.
+- By default it tries to store that history in the user cache directory, and falls back to a repo-local `.cache/` when the runtime cannot write there.
 - For design-document style tasks, governance/organization requests are remapped toward engineering/build semantics to reduce topic drift.
 - For non-sensitive tasks, high-risk themes (race/colonial trauma/war-massacre style language) are filtered out by default.
 

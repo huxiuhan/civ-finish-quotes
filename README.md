@@ -75,6 +75,7 @@ The selector is designed to avoid obvious misses:
 - it applies a relevance floor before returning a quote
 - it prefers language-matching display text when available
 - it automatically avoids reusing the same quote within a rolling 24-hour local window when alternatives exist
+- it writes local history to the user cache directory when possible, and falls back to a repo-local `.cache/` in restricted environments
 - it filters high-risk themes by default for ordinary tasks
 
 ## Runtime Support

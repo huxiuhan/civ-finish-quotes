@@ -280,6 +280,17 @@ def _resolve_history_path(history_path: str | Path | None = None) -> Path:
     return cache_root / HISTORY_DIRNAME / HISTORY_FILENAME
 
 
+def _fallback_history_path() -> Path:
+    return Path(__file__).resolve().parents[1] / ".cache" / HISTORY_DIRNAME / HISTORY_FILENAME
+
+
+def _candidate_history_paths(history_path: str | Path | None = None) -> list[Path]:
+    primary = _resolve_history_path(history_path)
+    if history_path or os.environ.get(HISTORY_ENV_VAR, "").strip():
+        return [primary]
+    return [primary, _fallback_history_path()]
+
+
 def _normalize_now(now: datetime | None = None) -> datetime:
     value = now or datetime.now(timezone.utc)
     if value.tzinfo is None:
@@ -305,56 +316,58 @@ def _load_recent_history(
     history_path: str | Path | None = None,
     now: datetime | None = None,
 ) -> list[dict[str, str]]:
-    path = _resolve_history_path(history_path)
-    if not path.exists():
-        return []
-
     cutoff = _normalize_now(now) - HISTORY_WINDOW
-    recent_records: list[dict[str, str]] = []
-    try:
-        with path.open(encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(record, dict):
-                    continue
-                quote_id = record.get("id")
-                selected_at = record.get("selected_at")
-                if not isinstance(quote_id, str) or not quote_id:
-                    continue
-                if not isinstance(selected_at, str):
-                    continue
-                parsed = _parse_history_timestamp(selected_at)
-                if parsed is None or parsed < cutoff:
-                    continue
-                recent_records.append(
-                    {
-                        "id": quote_id,
-                        "selected_at": _format_history_timestamp(parsed),
-                    }
-                )
-    except OSError:
-        return []
-    return recent_records
+    for path in _candidate_history_paths(history_path):
+        if not path.exists():
+            continue
+
+        recent_records: list[dict[str, str]] = []
+        try:
+            with path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    quote_id = record.get("id")
+                    selected_at = record.get("selected_at")
+                    if not isinstance(quote_id, str) or not quote_id:
+                        continue
+                    if not isinstance(selected_at, str):
+                        continue
+                    parsed = _parse_history_timestamp(selected_at)
+                    if parsed is None or parsed < cutoff:
+                        continue
+                    recent_records.append(
+                        {
+                            "id": quote_id,
+                            "selected_at": _format_history_timestamp(parsed),
+                        }
+                    )
+        except OSError:
+            continue
+        return recent_records
+    return []
 
 
 def _write_history(
     records: list[dict[str, str]],
     history_path: str | Path | None = None,
 ) -> None:
-    path = _resolve_history_path(history_path)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8") as handle:
-            for record in records:
-                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError:
-        return
+    for path in _candidate_history_paths(history_path):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8") as handle:
+                for record in records:
+                    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            return
+        except OSError:
+            continue
 
 
 def _merge_recent_quote_ids(request: dict[str, Any], recent_history: list[dict[str, str]]) -> dict[str, Any]:

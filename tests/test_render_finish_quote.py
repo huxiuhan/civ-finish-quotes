@@ -6,10 +6,12 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import render_finish_quote as render_finish_quote_module  # noqa: E402
 from render_finish_quote import render_finish_quote  # noqa: E402
 
 
@@ -385,6 +387,69 @@ class RenderFinishQuoteTests(unittest.TestCase):
             if line.strip()
         ]
         self.assertEqual([record["id"] for record in persisted], ["q_engineering_build_001", "q_engineering_build_002"])
+
+    def test_render_finish_quote_falls_back_to_repo_cache_when_primary_history_path_is_unwritable(self) -> None:
+        blocked_parent = Path(self.temp_dir.name) / "blocked-parent"
+        blocked_parent.write_text("not a directory", encoding="utf-8")
+        blocked_path = blocked_parent / "quote-history.jsonl"
+        fallback_path = Path(self.temp_dir.name) / ".cache" / "civ-finish-quotes" / "quote-history.jsonl"
+        request = {
+            "task_summary": "Implemented a new build pipeline and finalized architecture updates.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["build", "pipeline", "architecture"],
+            "user_language": "en",
+            "recent_quote_ids": [],
+        }
+        with mock.patch.object(
+            render_finish_quote_module,
+            "_candidate_history_paths",
+            return_value=[blocked_path, fallback_path],
+        ):
+            result = render_finish_quote(
+                self.library,
+                request,
+                now=self.now,
+            )
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(fallback_path.exists())
+
+    def test_render_finish_quote_reads_recent_history_from_fallback_path(self) -> None:
+        primary_path = Path(self.temp_dir.name) / "missing-primary" / "quote-history.jsonl"
+        fallback_path = Path(self.temp_dir.name) / ".cache" / "civ-finish-quotes" / "quote-history.jsonl"
+        fallback_path.parent.mkdir(parents=True, exist_ok=True)
+        fallback_records = [
+            {
+                "id": "q_engineering_build_001",
+                "selected_at": (self.now - timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            }
+        ]
+        fallback_path.write_text(
+            "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in fallback_records),
+            encoding="utf-8",
+        )
+        request = {
+            "task_summary": "Completed the architecture build and finalized the design system.",
+            "deliverable_type": "code",
+            "completion_class": "engineering",
+            "completion_mode": "build",
+            "keywords": ["architecture", "design", "system"],
+            "user_language": "en",
+            "recent_quote_ids": [],
+        }
+        with mock.patch.object(
+            render_finish_quote_module,
+            "_candidate_history_paths",
+            return_value=[primary_path, fallback_path],
+        ):
+            result = render_finish_quote(
+                self.library,
+                request,
+                now=self.now,
+            )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["id"], "q_engineering_build_002")
 
 
 if __name__ == "__main__":
